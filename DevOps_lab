@@ -1,0 +1,202 @@
+
+
+
+Complete set of Docker commands and setup steps to spin up a DevOps lab environment locally using Docker.
+
+You can run this on Linux, macOS, or Windows (with WSL2) — no cloud needed.
+
+
+
+We’ll set up a mini DevOps lab using Docker containers that includes:
+
+Ubuntu node(s) (for Terraform, Ansible, etc.)
+
+Web server (Nginx)
+
+Jenkins (for CI/CD)
+
+PostgreSQL or MySQL (for DB testing)
+
+Optional: HashiCorp tools (Terraform, Vault)
+
+Step 1: Create a Docker Network
+
+This lets containers communicate easily.
+
+docker network create devops-net
+
+Step 2: Start a Base Ubuntu Container (your control node)
+
+This acts as your DevOps workstation for Terraform, Ansible, etc.
+
+docker run -dit \
+  --name devops-lab \
+  --hostname devops-lab \
+  --network devops-net \
+  -p 2222:22 \
+  ubuntu:22.04
+
+Install tools inside:
+docker exec -it devops-lab bash
+
+# Inside the container:
+apt update && apt install -y sudo curl git ansible terraform openssh-server vim
+service ssh start
+
+
+You can now SSH to it:
+
+ssh root@localhost -p 2222
+
+Step 3: Add a Jenkins Container
+
+Jenkins automates Terraform and Ansible workflows.
+
+docker run -dit \
+  --name jenkins \
+  --network devops-net \
+  -p 8080:8080 -p 50000:50000 \
+  -v jenkins_home:/var/jenkins_home \
+  jenkins/jenkins:lts
+
+
+Once it’s up, visit:
+ http://localhost:8080
+
+Use the password shown in:
+
+docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
+
+Step 4: Add a Simple Web Server (Nginx)
+
+This gives you a target host for automation testing.
+
+docker run -dit \
+  --name web01 \
+  --hostname web01 \
+  --network devops-net \
+  -p 8081:80 \
+  nginx:latest
+
+
+Test it:
+http://localhost:8081
+
+Step 5: Add a Database (optional)
+
+Example with PostgreSQL:
+
+docker run -dit \
+  --name db01 \
+  --network devops-net \
+  -e POSTGRES_USER=admin \
+  -e POSTGRES_PASSWORD=admin123 \
+  -e POSTGRES_DB=labdb \
+  -p 5432:5432 \
+  postgres:15
+
+Step 6: (Optional) Add HashiCorp Tools
+
+You can run Terraform or Vault in containers if preferred.
+
+Terraform CLI container:
+docker run -it --rm \
+  --network devops-net \
+  -v $(pwd):/workspace \
+  hashicorp/terraform:latest \
+  version
+
+Vault container:
+docker run -dit \
+  --name vault \
+  --network devops-net \
+  -p 8200:8200 \
+  -e 'VAULT_DEV_ROOT_TOKEN_ID=root' \
+  hashicorp/vault:latest
+
+Step 7: Verify Your Lab
+
+Check all containers:
+
+docker ps
+
+
+Expected output:
+
+CONTAINER ID   IMAGE                  NAME          PORTS
+000000000000   ubuntu:22.04           devops-lab    0.0.0.0:2222->22/tcp
+000000000000   jenkins/jenkins:lts    jenkins       0.0.0.0:8080->8080/tcp
+000000000000   nginx:latest           web01         0.0.0.0:8081->80/tcp
+000000000000   postgres:15            db01          0.0.0.0:5432->5432/tcp
+
+Step 8: Automate with Docker Compose (optional)
+
+You can simplify all of this into a single YAML file.
+
+docker-compose.yml
+version: '3.9'
+services:
+  devops-lab:
+    image: ubuntu:22.04
+    container_name: devops-lab
+    hostname: devops-lab
+    networks:
+      - devops-net
+    ports:
+      - "2222:22"
+    command: /bin/bash -c "apt update && apt install -y openssh-server sudo curl git vim && service ssh start && tail -f /dev/null"
+
+  jenkins:
+    image: jenkins/jenkins:lts
+    container_name: jenkins
+    networks:
+      - devops-net
+    ports:
+      - "8080:8080"
+      - "50000:50000"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+
+  web01:
+    image: nginx:latest
+    container_name: web01
+    hostname: web01
+    networks:
+      - devops-net
+    ports:
+      - "8081:80"
+
+  db01:
+    image: postgres:15
+    container_name: db01
+    networks:
+      - devops-net
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin123
+      POSTGRES_DB: labdb
+    ports:
+      - "5432:5432"
+
+networks:
+  devops-net:
+
+volumes:
+  jenkins_home:
+
+
+Then just run:
+
+docker compose up -d
+
+Summary
+
+You now have a local DevOps lab with:
+
+Service	Container	Port	Purpose
+Ubuntu	devops-lab	2222	Control node for Ansible/Terraform
+Jenkins	jenkins	8080	CI/CD automation
+Nginx	web01	8081	Web test server
+PostgreSQL	db01	5432	Database testing
+Vault	vault	8200	Secret management
+
